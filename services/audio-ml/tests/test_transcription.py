@@ -6,8 +6,7 @@ import soundfile as sf
 
 from app.config import Settings
 from app.errors import MlServiceError
-from app.transcription import TranscriptSegment, Transcriber, proportional_word_segments
-
+from app.transcription import Transcriber, TranscriptSegment, proportional_word_segments
 
 CHECKPOINT_ID = "200065d7-a95c-45f8-872c-bb16fd455c9f"
 
@@ -29,9 +28,12 @@ def test_segment_text_gets_fast_proportional_word_timestamps() -> None:
 
 
 def test_proportional_word_timestamps_skip_invalid_source_range() -> None:
-    assert proportional_word_segments(
-        [TranscriptSegment(5.0, 5.0, "bez platného času", None)]
-    ) == []
+    assert (
+        proportional_word_segments(
+            [TranscriptSegment(5.0, 5.0, "bez platného času", None)]
+        )
+        == []
+    )
 
 
 class FlakyPipeline:
@@ -95,6 +97,23 @@ def test_transcription_retries_only_failed_chunk_and_resumes_checkpoint(
 
     assert resumed_segments == segments
     assert resumed_pipeline.calls == 0
+
+
+def test_transcription_preserves_last_pipeline_error(tmp_path: Path) -> None:
+    transcriber = Transcriber(settings(tmp_path))
+    failures: list[RuntimeError] = []
+
+    def failing_pipeline(*_: object, **__: object) -> None:
+        failures.append(RuntimeError("pipeline failed"))
+        raise failures[-1]
+
+    with pytest.raises(MlServiceError) as error:
+        transcriber._transcribe_chunk(failing_pipeline, np.zeros(10), 10, {}, 2, None)
+
+    assert len(failures) == 3
+    assert error.value.code == "TRANSCRIPTION_CHUNK_FAILED"
+    assert error.value.details == {"chunkIndex": 2, "attempts": 3}
+    assert error.value.__cause__ is failures[-1]
 
 
 def test_transcription_stops_when_client_cancelled(tmp_path: Path) -> None:

@@ -1,10 +1,10 @@
-from dataclasses import dataclass
-from pathlib import Path
-from threading import Lock
-from collections.abc import Callable
-from math import ceil
 import re
 import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from math import ceil
+from pathlib import Path
+from threading import Lock
 from typing import Any
 
 import soundfile as sf
@@ -101,7 +101,7 @@ class Transcriber:
                     dtype = torch.float16 if self.device == "cuda" else torch.float32
                     model = AutoModelForSpeechSeq2Seq.from_pretrained(
                         self.settings.whisper_model,
-                        torch_dtype=dtype,
+                        dtype=dtype,
                         use_safetensors=True,
                     )
                     model.to(self.device)
@@ -113,7 +113,7 @@ class Transcriber:
                         model=model,
                         tokenizer=processor.tokenizer,
                         feature_extractor=processor.feature_extractor,
-                        torch_dtype=dtype,
+                        dtype=dtype,
                         device=0 if self.device == "cuda" else -1,
                     )
                 except Exception as exc:
@@ -202,7 +202,9 @@ class Transcriber:
         attempt: int,
         should_cancel: Callable[[], bool] | None,
     ) -> None:
-        delay = self.settings.transcription_chunk_retry_base_seconds * (2 ** (attempt - 1))
+        delay = self.settings.transcription_chunk_retry_base_seconds * (
+            2 ** (attempt - 1)
+        )
         deadline = time.monotonic() + delay
         while time.monotonic() < deadline:
             self._ensure_active(should_cancel)
@@ -217,8 +219,8 @@ class Transcriber:
         index: int,
         should_cancel: Callable[[], bool] | None,
     ) -> dict[str, Any]:
-        last_error: Exception | None = None
-        for attempt in range(1, self.settings.transcription_chunk_max_attempts + 1):
+        attempt = 1
+        while True:
             self._ensure_active(should_cancel)
             try:
                 output = transcriber(
@@ -234,14 +236,18 @@ class Transcriber:
             except MlServiceError:
                 raise
             except Exception as exc:
-                last_error = exc
                 if attempt >= self.settings.transcription_chunk_max_attempts:
-                    break
+                    raise self._chunk_error(index, attempt, exc) from exc
                 self._clear_cuda_cache()
                 self._wait_before_retry(attempt, should_cancel)
-        assert last_error is not None
+                attempt += 1
+
+    @staticmethod
+    def _chunk_error(
+        index: int, attempts: int, last_error: Exception
+    ) -> MlServiceError:
         is_oom = type(last_error).__name__ == "OutOfMemoryError"
-        raise MlServiceError(
+        return MlServiceError(
             "GPU_OUT_OF_MEMORY" if is_oom else "TRANSCRIPTION_CHUNK_FAILED",
             (
                 "GPU nemá dostatek paměti."
@@ -250,11 +256,8 @@ class Transcriber:
             ),
             retryable=True,
             status_code=503,
-            details={
-                "chunkIndex": index,
-                "attempts": self.settings.transcription_chunk_max_attempts,
-            },
-        ) from last_error
+            details={"chunkIndex": index, "attempts": attempts},
+        )
 
     def transcribe(
         self,

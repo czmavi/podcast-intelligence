@@ -1,5 +1,18 @@
 # Stav implementace
 
+## Bezpečnostní aktualizace závislostí 30. 12. 2026
+
+RSS používá `fast-xml-parser` 5.12.2. V audio-ML jsou Transformers 5.27.1, Sentence Transformers
+5.7.0 a FastAPI 0.170.7. Nové FastAPI dovoluje opravenou Starlette. Obě testovací instalace
+používají pytest 9.2.0 a httpx2. Testy plné instalace ověřují přímo na malých lokálních modelech
+přepis s časovými značkami, normalizaci embeddingů a přepočet skóre výsledků.
+
+`deno audit --frozen-lockfile` a audit odlehčené testovací instalace jsou bez nálezů. Pro Linux
+ARM64 i x86-64 s Pythonem 3.11 zbývá v plné instalaci jediný nález `pip-audit`,
+[CVE-2026-137940](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9). Pillow 13.0.0 se instaluje
+přes Matplotlib, na kterém závisí pyannote.audio. Opravená verze zatím nevyšla. Služba nepoužívá
+dotčené operace `ImageMath`. Při vydání opravy je třeba znovu sestavit image a zopakovat audit.
+
 ## Modely OpenAI a licence 30. 12. 2026
 
 Formulář i `/api/ask` nabízejí jedenáct obecných textových modelů OpenAI. Přibyly GPT-6.3 Astra,
