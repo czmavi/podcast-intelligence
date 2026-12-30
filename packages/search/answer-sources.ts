@@ -1,5 +1,7 @@
 import type { TextEmbeddingProvider } from "./providers.ts";
 import type { Sql } from "../database/client.ts";
+import { episodeFilter } from "../database/search-filters.ts";
+import { type SearchScope, selectedEpisodeIds } from "../domain/schemas.ts";
 import {
   addTokenUsage,
   type AnswerGenerationProvider,
@@ -15,11 +17,8 @@ import {
   normalizedTsQuery,
 } from "./query.ts";
 
-interface SourceRequest {
+interface SourceRequest extends SearchScope {
   question: string;
-  podcastId: string;
-  personId?: string | undefined;
-  episodeId?: string | undefined;
   dateFrom?: string | null | undefined;
   dateTo?: string | null | undefined;
 }
@@ -69,7 +68,7 @@ async function passages(
         AND episode.active_processing_run_id = chunk.processing_run_id
       ${voiceJoin}
       WHERE NOT episode.rag_excluded AND episode.podcast_id = ${input.podcastId}
-        AND (${input.episodeId ?? null}::uuid IS NULL OR episode.id = ${input.episodeId ?? null})
+        AND ${episodeFilter(sql, selectedEpisodeIds(input))}
         AND (${dateFrom}::date IS NULL OR episode.published_at >= ${dateFrom}::date)
         AND (${dateTo}::date IS NULL OR episode.published_at < ${dateTo}::date + interval '1 day')
         AND chunk.normalized_search_vector @@ to_tsquery('simple', ${topic})
@@ -181,7 +180,8 @@ export async function findAnswerSources(
       b.score - a.score
     );
   };
-  const implicit = timeCoverage && !input.episodeId && plan.names.length > 0 &&
+  const implicit = timeCoverage && selectedEpisodeIds(input)?.length !== 1 &&
+    plan.names.length > 0 &&
     !plan.names.some((name) => foldSearchText(input.question).includes(foldSearchText(name)));
   onPhase?.("rerank");
   let ranked;

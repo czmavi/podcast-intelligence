@@ -142,10 +142,16 @@ NAS share připojuje přes CIFS do Docker Desktopu.
 4. Na detailu přiřaďte speaker cluster existující nebo nové osobě. Potvrzení transakčně vytvoří
    případnou novou osobu, zapíše účastníka, propíše osobu do utterances a označí hlasový embedding
    jako citlivou ověřenou referenci.
-5. `/search` nabízí fulltext, semantic/hybrid retrieval a otázku nad zdroji. Podcast je povinný
-   filtr, epizoda volitelný; filtrovací dropdown mluvčích se automaticky zúží na osoby s promluvami
-   ve vybraném podcastu nebo epizodě. Není-li generativní provider nakonfigurován, `/api/ask`
-   bezpečně vrací pouze citované zdrojové úseky.
+5. Na `/search` vyberte podcast. Výchozí volba zahrnuje všechny prohledatelné epizody. V nabídce
+   „Epizody“ můžete hledat podle názvu a zaškrtnout libovolné díly. Seznam mluvčích se výběru
+   přizpůsobí. Zadejte otázku a klikněte na „Analyzovat zdroje“.
+6. Pro porovnání odpovědi otevřete znovu „Epizody“. Díly použité jako podklady najdete nahoře s
+   označením „Ve zdrojích“. Volba „Jen z poslední analýzy“ vybere právě tyto díly. Odškrtněte jeden
+   z nich a spusťte analýzu znovu. Výběr platí jen pro hledání a nemění uložené přepisy.
+
+V poli „Model odpovědi“ můžete pro každý dotaz vybrat lokální ThinkingCap nebo jeden z
+[modelů OpenAI](docs/operations.md#modely-a-reindexace). Volby OpenAI vyžadují `OPENAI_API_KEY`. Při
+jejich použití aplikace odešle otázku a vybrané úryvky přepisu do OpenAI API.
 
 Epizodu s nepoužitelným nebo cizojazyčným přepisem lze na jejím detailu ručně „Vyloučit z RAG“.
 Audio zůstane uložené, ale přepis, chunky, processing run a identifikace hlasů se odstraní. Epizoda
@@ -237,3 +243,8 @@ docker compose config --quiet
   diarizace se při tom neopakují.
 - starý running job převezme jiný worker po `JOB_LOCK_TIMEOUT_SECONDS`; průběžný heartbeat tomu při
   zdravém workeru zabrání.
+
+## Licence
+
+Zdrojový kód projektu je dostupný pod [licencí BSD 2-Clause](LICENSE). Použité závislosti, modely a
+obsah podcastů mají vlastní licenční podmínky.

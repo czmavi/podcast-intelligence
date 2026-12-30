@@ -6,8 +6,9 @@ import { searchFilterOptions } from "../database/search-filters.ts";
 import { loadConfig } from "../shared/config.ts";
 import { episodeStorage } from "../shared/paths.ts";
 import type { TextEmbeddingProvider } from "./providers.ts";
-import { search } from "./search.ts";
+import { search, searchWithPlan } from "./search.ts";
 import { findAnswerSources } from "./answer-sources.ts";
+import { openAiAnswerModels } from "./answer-providers.ts";
 
 const enabled = Deno.env.get("RUN_INTEGRATION_TESTS") === "1";
 
@@ -135,9 +136,13 @@ Deno.test({
         await search(sql, { ...input, episodeId: crypto.randomUUID() }, provider),
         [],
       );
-      const filters = await searchFilterOptions(sql, podcastId, episodeId);
+      const filters = await searchFilterOptions(sql, podcastId, [episodeId]);
       assertEquals(filters.episodes.map((episode) => episode.id), [episodeId]);
-      assertEquals(filters.people, [{ id: personId, label: "RAG Test Speaker" }]);
+      assertEquals(filters.people, [{
+        id: personId,
+        label: "RAG Test Speaker",
+        episodeIds: [episodeId],
+      }]);
 
       const exclusion = await updateEpisodeRagExclusion(sql, storageRoot, episodeId, true);
       assertEquals(exclusion.deletedTranscriptFiles, 1);
@@ -262,6 +267,17 @@ Deno.test({
       assertEquals(new Set(results.map((r) => r.episodeId)), new Set(ids.slice(0, 3)));
       assertEquals(results.length, 3);
       assertEquals(results.find((r) => r.episodeId === ids[0])?.text, sentence);
+      const pair = ids.slice(1, 3);
+      const scoped = { ...input, episodeIds: pair };
+      const planned = await searchWithPlan(sql, scoped, provider, {
+        match: { any: [{ topic: "Deník N" }, { topic: "Marek Benda" }] },
+        coverage: "each_branch",
+        prefer: [],
+      });
+      assertEquals(new Set(planned.map((r) => r.episodeId)), new Set(pair));
+      const filters = await searchFilterOptions(sql, podcastId, pair);
+      assertEquals(filters.episodes.length, 5);
+      assertEquals(new Set(filters.people[0]!.episodeIds), new Set(pair));
       const single = await search(sql, { ...input, episodeId: ids[1]! }, provider, options);
       assertEquals(single.map((r) => r.episodeId), [ids[1]]);
       assertEquals(await search(sql, { ...input, dateFrom: "2026-02-01" }, provider, options), []);
@@ -362,8 +378,40 @@ Deno.test({
           }
         }
         const searchPage = await (await fetch(`${base}/search`)).text();
-        for (const answerProvider of ["gpt-6.1-sol", "gpt-6-sol", "gpt-6-luna"]) {
-          assertStringIncludes(searchPage, `value="${answerProvider}" disabled`);
+        assertStringIncludes(searchPage, "Vybrat všechny");
+        const post = (path: string, body: unknown, accept = "application/json") =>
+          fetch(`${base}/api/${path}`, {
+            method: "POST",
+            headers: { "content-type": "application/json", accept },
+            body: JSON.stringify(body),
+          });
+        const searched = await (await post("search", { ...scoped, query: "N" })).json();
+        assertEquals(
+          new Set(searched.results.map((r: { episodeId: string }) => r.episodeId)),
+          new Set(pair),
+        );
+        const ask = { question: "Jak hodnotí Deník N?", podcastId, personId };
+        for (const streaming of [false, true]) {
+          const response = await post(
+            "ask",
+            { ...ask, episodeIds: pair },
+            streaming ? "application/x-ndjson" : "application/json",
+          );
+          const text = await response.text();
+          const result = JSON.parse(streaming ? text.trim().split("\n").at(-1)! : text);
+          assertEquals(
+            new Set(result.sources.map((s: { episodeId: string }) => s.episodeId)),
+            new Set(pair),
+          );
+          assertEquals(result.sections.length, 2);
+        }
+        for (const bad of [{ episodeIds: [] }, { episodeIds: pair, episodeId: ids[0] }]) {
+          const response = await post("ask", { ...ask, ...bad });
+          assertEquals(response.status, 400);
+          await response.body?.cancel();
+        }
+        for (const { id: answerProvider, label } of openAiAnswerModels) {
+          assertStringIncludes(searchPage, `value="${answerProvider}" disabled>${label} · OpenAI`);
           const response = await fetch(`${base}/api/ask`, {
             method: "POST",
             headers: { "content-type": "application/json" },
@@ -548,6 +596,20 @@ Deno.test({
       assertEquals(compared.slice(0, 2).map((r) => r.episodeId), [ids[0], ids[2]]);
       const alone = await search(sql, { ...input, query: "Petr Fiala" }, provider, options);
       assertEquals(alone.map((r) => r.episodeId), [ids[0], ids[1]]);
+      // Celé jméno mimo vybrané díly nesmí povolit hledání samotného příjmení.
+      assertEquals(
+        await search(
+          sql,
+          {
+            ...input,
+            query: "Petr Fiala",
+            episodeIds: [ids[1]!, ids[2]!],
+          },
+          provider,
+          options,
+        ),
+        [],
+      );
       const ambiguous = await search(sql, { ...input, query: "Petr Novák" }, provider, options);
       assertEquals(new Set(ambiguous.map((r) => r.episodeId)), new Set([ids[4], ids[11]]));
       assertEquals(ambiguous[0]?.episodeId, ids[11]);

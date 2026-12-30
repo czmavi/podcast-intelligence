@@ -340,7 +340,7 @@ document.addEventListener("click", async (event) => {
   }
 });
 
-const searchFilterRequests = new WeakMap();
+const searchFilters = new WeakMap();
 
 const replaceSelectOptions = (select, emptyLabel, options, selectedValue = "") => {
   select.replaceChildren();
@@ -357,59 +357,158 @@ const replaceSelectOptions = (select, emptyLabel, options, selectedValue = "") =
   }
 };
 
-async function loadSearchFilters(form, resetEpisode) {
-  const podcast = form.querySelector("[data-search-podcast]");
-  const episode = form.querySelector("[data-search-episode]");
-  const person = form.querySelector("[data-search-person]");
-  if (!podcast || !episode || !person) return;
-  searchFilterRequests.get(form)?.abort();
-  const controller = new AbortController();
-  searchFilterRequests.set(form, controller);
-  const podcastId = podcast.value;
-  const selectedEpisodeId = resetEpisode ? "" : episode.value;
-  if (!podcastId) {
-    replaceSelectOptions(episode, "nejdřív vyberte podcast", []);
-    replaceSelectOptions(person, "nejdřív vyberte podcast", []);
-    episode.disabled = true;
-    person.disabled = true;
-    return;
-  }
-  episode.disabled = true;
-  person.disabled = true;
-  try {
-    const parameters = new URLSearchParams({ podcastId });
-    if (selectedEpisodeId) parameters.set("episodeId", selectedEpisodeId);
-    const response = await fetch(`/api/search/filters?${parameters}`, {
-      headers: { accept: "application/json" },
-      signal: controller.signal,
-    });
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.message || "Filtry se nepodařilo načíst.");
-    replaceSelectOptions(
-      episode,
-      "všechny epizody",
-      result.episodes || [],
-      selectedEpisodeId,
-    );
-    replaceSelectOptions(person, "všichni mluvčí", result.people || []);
-    episode.disabled = (result.episodes || []).length === 0;
-    person.disabled = (result.people || []).length === 0;
-  } catch (error) {
-    if (error.name === "AbortError") return;
-    replaceSelectOptions(episode, "epizody se nepodařilo načíst", []);
-    replaceSelectOptions(person, "mluvčí se nepodařilo načíst", []);
-    console.error(error);
-  } finally {
-    if (searchFilterRequests.get(form) === controller) searchFilterRequests.delete(form);
-  }
-}
-
 for (const form of document.querySelectorAll("form[data-search-filters]")) {
   const podcast = form.querySelector("[data-search-podcast]");
-  const episode = form.querySelector("[data-search-episode]");
-  podcast?.addEventListener("change", () => loadSearchFilters(form, true));
-  episode?.addEventListener("change", () => loadSearchFilters(form, false));
-  if (podcast?.value) loadSearchFilters(form, false);
+  const person = form.querySelector("[data-search-person]");
+  const toggle = form.querySelector("#episode-toggle");
+  const panel = form.querySelector("#episode-panel");
+  const filter = panel.querySelector("input[type=search]");
+  const list = panel.querySelector(".episode-options");
+  const empty = panel.querySelector("[data-episodes-empty]");
+  const sourcesOnly = panel.querySelector("[data-episodes-sources]");
+  const status = form.querySelector("[data-episodes-status]");
+  const submit = form.querySelector("button[type=submit]");
+  const answer = document.querySelector(form.dataset.render);
+  let request;
+  let options = [];
+  let people = [];
+  let sourceIds = new Set();
+
+  const showStatus = (text) => {
+    status.textContent = text;
+    status.hidden = !text;
+  };
+  const showPanel = (open) => {
+    panel.hidden = !open;
+    toggle.setAttribute("aria-expanded", String(open));
+  };
+  const filterTitles = () => {
+    const words = foldFilterText(filter.value).split(/\s+/);
+    for (const option of options) {
+      option.row.hidden = !words.every((word) => option.title.includes(word));
+    }
+    empty.hidden = options.some((option) => !option.row.hidden);
+    list.scrollTop = 0;
+  };
+  const selectedIds = () => options.filter((o) => o.box.checked).map((o) => o.box.value);
+  const updateSelection = () => {
+    const ids = new Set(selectedIds());
+    toggle.textContent = ids.size === options.length
+      ? `Všechny epizody (${ids.size})`
+      : `Vybráno ${ids.size} z ${options.length}`;
+    submit.disabled = !ids.size;
+    const available = people.filter((p) => p.episodeIds.some((id) => ids.has(id)));
+    const previous = person.value;
+    replaceSelectOptions(person, "všichni mluvčí", available, previous);
+    person.disabled = !available.length;
+    answer.replaceChildren();
+    showStatus(
+      !ids.size
+        ? "Vyberte alespoň jednu epizodu."
+        : previous && !person.value
+        ? "Vybraný mluvčí v těchto epizodách nevystupuje. Filtr mluvčího byl zrušen."
+        : "",
+    );
+  };
+  const choose = (predicate) => {
+    for (const { box } of options) box.checked = predicate(box.value);
+    updateSelection();
+  };
+  toggle.addEventListener("click", () => {
+    showPanel(panel.hidden);
+    if (!panel.hidden) filter.focus();
+  });
+  panel.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      showPanel(false);
+      toggle.focus();
+    }
+    if (event.target === filter && event.key === "Enter") event.preventDefault();
+  });
+  filter.addEventListener("input", filterTitles);
+  list.addEventListener("change", updateSelection);
+  panel.querySelector("[data-episodes-all]").addEventListener("click", () => choose(() => true));
+  panel.querySelector("[data-episodes-none]").addEventListener("click", () => choose(() => false));
+  sourcesOnly.addEventListener("click", () => {
+    filter.value = "";
+    filterTitles();
+    choose((id) => sourceIds.has(id));
+  });
+
+  searchFilters.set(form, {
+    apply(body) {
+      const ids = selectedIds();
+      if (ids.length !== options.length) body.episodeIds = ids;
+      showPanel(false);
+      showStatus("");
+    },
+    markSources(sources) {
+      sourceIds = new Set(sources.map((source) => source.episodeId));
+      sourcesOnly.hidden = !sourceIds.size;
+      sourcesOnly.textContent = `Jen z poslední analýzy (${sourceIds.size})`;
+      // Keep all episodes available, with the most recent sources at the top.
+      for (const { row, box, badge } of options) {
+        badge.hidden = !sourceIds.has(box.value);
+        list.append(row);
+      }
+      list.prepend(...options.filter((o) => !o.badge.hidden).map((o) => o.row));
+      filter.value = "";
+      filterTitles();
+    },
+  });
+
+  const loadFilters = async () => {
+    request?.abort();
+    request = new AbortController();
+    const { signal } = request;
+    showPanel(false);
+    filter.value = "";
+    sourcesOnly.hidden = true;
+    answer.replaceChildren();
+    list.replaceChildren();
+    options = [];
+    toggle.disabled = person.disabled = submit.disabled = true;
+    toggle.textContent = "Všechny epizody";
+    replaceSelectOptions(person, "všichni mluvčí", []);
+    showStatus("");
+    if (!podcast.value) return;
+    toggle.textContent = "Načítám epizody…";
+    try {
+      const parameters = new URLSearchParams({ podcastId: podcast.value });
+      const response = await fetch(`/api/search/filters?${parameters}`, { signal });
+      if (!response.ok) throw new Error("Filtry se nepodařilo načíst.");
+      const result = await response.json();
+      if (signal.aborted) return;
+      people = result.people;
+      options = result.episodes.map(({ id, label }) => {
+        const row = document.createElement("label");
+        const box = document.createElement("input");
+        box.type = "checkbox";
+        box.value = id;
+        box.checked = true;
+        const badge = document.createElement("small");
+        badge.textContent = "Ve zdrojích";
+        badge.hidden = true;
+        row.append(box, label, badge);
+        list.append(row);
+        return { row, box, badge, title: foldFilterText(label) };
+      });
+      if (!options.length) {
+        toggle.textContent = "Žádné epizody";
+        return;
+      }
+      toggle.disabled = false;
+      empty.hidden = true;
+      updateSelection();
+    } catch (error) {
+      if (signal.aborted) return;
+      toggle.textContent = "Filtry nejsou dostupné";
+      showStatus("Filtry se nepodařilo načíst. Vyberte podcast znovu.");
+      console.error(error);
+    }
+  };
+  podcast.addEventListener("change", loadFilters);
+  loadFilters();
 }
 
 const updateSpeakerAssignmentForm = (form) => {
@@ -506,7 +605,7 @@ const answerUsageHtml = (usage) => {
   </dl>`;
 };
 
-async function renderAskStream(response, target) {
+async function renderAskStream(response, target, filters) {
   if (!response.ok) {
     const error = await response.json();
     throw new Error(error.message || "Požadavek selhal.");
@@ -561,6 +660,7 @@ async function renderAskStream(response, target) {
     }
     if (event.type === "complete") {
       finishPhase();
+      filters.markSources(event.sources || []);
       answerBox.classList.remove("streaming");
       if (event.answer) {
         const confidenceLabel = { low: "nízká", medium: "střední", high: "vysoká" }[
@@ -622,14 +722,20 @@ for (const form of document.querySelectorAll("form[data-api]")) {
     const saveStatus = utterance?.querySelector("[data-utterance-save-status]");
     const lockedControls = [];
     if (form.dataset.saving === "true") return;
+    const filters = searchFilters.get(form);
+    if (filters && submit.disabled) return;
     form.dataset.saving = "true";
     try {
       const body = Object.fromEntries(new FormData(form));
       for (const [key, value] of Object.entries(body)) {
         if (value === "") delete body[key];
       }
-      for (const checkbox of form.querySelectorAll("input[type=checkbox]")) {
+      for (const checkbox of form.querySelectorAll("input[type=checkbox][name]")) {
         body[checkbox.name] = checkbox.checked;
+      }
+      if (filters) {
+        filters.apply(body);
+        form.inert = true;
       }
       if (utterance) {
         saveStatus.textContent = "Ukládám…";
@@ -656,7 +762,7 @@ for (const form of document.querySelectorAll("form[data-api]")) {
       });
       if (isAsk && form.dataset.render) {
         const target = document.querySelector(form.dataset.render);
-        await renderAskStream(response, target);
+        await renderAskStream(response, target, filters);
         return;
       }
       const result = await response.json();
@@ -718,6 +824,7 @@ for (const form of document.querySelectorAll("form[data-api]")) {
       }
     } finally {
       delete form.dataset.saving;
+      if (filters) form.inert = false;
       for (const control of lockedControls) control.disabled = false;
       if (submit) {
         submit.disabled = false;

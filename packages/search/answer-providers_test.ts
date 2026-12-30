@@ -25,6 +25,28 @@ const answer = {
   confidence: "high",
 };
 
+const requiresReasoning = new Set([
+  "gpt-6.3-astra",
+  "gpt-6.2-astra",
+  "gpt-6-astra",
+  "gpt-6.2-sol",
+  "gpt-6.1-sol",
+]);
+
+Deno.test("katalog nabízí obecné modely Astra, Sol, Terra a Luna bez duplicit", () => {
+  const expected = [
+    "thinking-cap",
+    ...requiresReasoning,
+    "gpt-6.1-terra",
+    "gpt-6-sol",
+    "gpt-6-luna",
+    "gpt-5.6-sol",
+    "gpt-5.6-terra",
+    "gpt-5.6-luna",
+  ];
+  assertEquals([...answerProviderIds].sort(), expected.sort());
+});
+
 for (const effort of ["none", "low"] as const) {
   Deno.test(`OpenAI volby routují správný model i reasoning (${effort}) v JSON a streamu`, async () => {
     const requests: Record<string, unknown>[] = [];
@@ -63,7 +85,7 @@ for (const effort of ["none", "low"] as const) {
             answer,
           );
         }
-        const floor = model.id === "gpt-6.1-sol" ? "low" : "none";
+        const floor = requiresReasoning.has(model.id) ? "low" : "none";
         assertEquals(requests.length, effort === "low" || floor === "low" ? 2 : 1);
         assertEquals(requests.at(-1)?.reasoning_effort, floor);
         assertEquals(requests.at(-1)?.response_format, { type: "json_object" });
@@ -79,6 +101,30 @@ for (const effort of ["none", "low"] as const) {
     }
   });
 }
+
+Deno.test("plán i rozšíření hledání používají minimální podporovaný reasoning modelu", async () => {
+  const requests: Record<string, unknown>[] = [];
+  const plan = { match: { any: [{ topic: "doprava" }] }, prefer: [], coverage: "ranked" as const };
+  const expansion = { alternatives: [], names: [], passageQuery: "doprava", timeline: true };
+  const providers = createAnswerProviders(loadConfig({ OPENAI_API_KEY: "test-key" }), (_, init) => {
+    requests.push(JSON.parse(String(init?.body)));
+    const content = JSON.stringify(requests.length === 1 ? plan : expansion);
+    return Promise.resolve(Response.json({ choices: [{ message: { content } }] }));
+  });
+  for (const { id } of openAiAnswerModels) {
+    requests.length = 0;
+    const provider = providers.get(id)!;
+    const question = "Jak se vyvíjela doprava?";
+    assertEquals(await provider.planSearch!(question), plan);
+    assertEquals(await provider.expandSearch({ question, hints: [] }), expansion);
+    assertEquals(requests.length, 2);
+    for (const request of requests) {
+      assertEquals(request.model, id);
+      assertEquals(request.reasoning_effort, requiresReasoning.has(id) ? "low" : "none");
+      assertEquals(request.response_format, { type: "json_object" });
+    }
+  }
+});
 
 Deno.test("OpenAI volby bez klíče zůstanou nedostupné a zachovají původní konfiguraci", async () => {
   const disabled = createAnswerProviders(loadConfig({}));

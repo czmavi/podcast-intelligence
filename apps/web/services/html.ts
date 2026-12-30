@@ -178,7 +178,7 @@ export function layout(title: string, body: string): string {
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${escapeHtml(title)} · Podcast Intelligence</title>
   <link rel="icon" type="image/svg+xml" sizes="any" href="/static/favicon.svg?v=20260907.1">
-  <link rel="stylesheet" href="/static/app.css?v=20261028.1">
+  <link rel="stylesheet" href="/static/app.css?v=20261224.1">
 </head>
 <body>
   <header class="site-header"><div class="nav-shell">
@@ -196,7 +196,7 @@ export function layout(title: string, body: string): string {
         <button value="confirm" data-confirmation-submit>Pokračovat</button></div>
     </form>
   </dialog>
-  <script type="module" src="/static/app.js?v=20261028.1"></script>
+  <script type="module" src="/static/app.js?v=20261224.1"></script>
 </body>
 </html>`;
 }
@@ -206,14 +206,14 @@ export function interceptionLayout(title: string, body: string): string {
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${escapeHtml(title)} · Odposlechy</title>
   <link rel="icon" type="image/svg+xml" sizes="any" href="/static/favicon.svg?v=20260907.1">
-  <link rel="stylesheet" href="/static/app.css?v=20261028.1"></head>
+  <link rel="stylesheet" href="/static/app.css?v=20261224.1"></head>
 <body class="interception-app"><header class="site-header"><div class="nav-shell">
   <a href="/odposlechy" class="brand"><span class="brand-mark">PI</span><span>Odposlechy</span></a>
   <nav><a href="/odposlechy">Nový odposlech</a><a href="/odposlechy/historie">Historie</a>
     <a href="/odposlechy/osoby">Osoby</a></nav></div></header>
   <main class="page-shell">${body}</main>
   <footer><div class="nav-shell">Odposlechy · oddělené demo</div></footer>
-  <script type="module" src="/static/app.js?v=20261028.1"></script></body></html>`;
+  <script type="module" src="/static/app.js?v=20261224.1"></script></body></html>`;
 }
 
 export function transcriptLine(

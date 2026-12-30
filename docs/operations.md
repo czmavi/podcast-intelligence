@@ -235,11 +235,19 @@ příkazem `deno task storage:recalculate`.
 
 ## Modely a reindexace
 
-Vyhledávání i Answer API vyžadují `podcastId` a volitelně přijímají `episodeId`. Endpoint
-`GET /api/search/filters` vrací pro vybraný podcast pouze epizody s aktuálními prohledatelnými
-chunky a mluvčí s identifikovanou promluvou; po volbě epizody se mluvčí zúží na daný díl. V UI se
-mluvčí vybírá filtrovacím dropdownem, který hledá ve jménech bez ohledu na diakritiku. Epizody
-vyloučené z RAG se ve volbách ani výsledcích neobjeví.
+`POST /api/search` a `POST /api/ask` vyžadují `podcastId`. Bez dalšího omezení zahrnují všechny
+prohledatelné epizody podcastu. Volitelné `episodeIds` je neprázdné pole UUID. Duplicitní ID se
+sloučí. Starší klienti mohou dál posílat `episodeId` pro jediný díl. Kombinace obou filtrů nebo
+prázdné pole vrátí HTTP 400. Omezení platí už při výběru kandidátů a kontextu osobních jmen, ve
+všech větvích plánu i při náhradním hledání, pro JSON i stream.
+
+`GET /api/search/filters` vrací pro daný podcast díly s prohledatelnými úryvky aktivního přepisu a u
+každého identifikovaného mluvčího pole `episodeIds` s jeho výskyty. Opakovaným parametrem
+`episodeId` lze omezit mluvčí na konkrétní díly. Web načítá seznam při volbě podcastu a při
+zaškrtávání dílů upravuje nabídku mluvčích místně. Hledání v názvech dílů i jménech ignoruje
+diakritiku. Bez zaškrtnutého dílu je odeslání vypnuté. Změna výběru sama nespouští model. „Jen z
+poslední analýzy“ vybere díly z podkladů poslední odpovědi, včetně těch, které model nakonec
+necitoval. Epizody vyloučené z RAG se ve volbách ani výsledcích neobjeví.
 
 Stránka vyhledávání zobrazuje pouze formulář otázky nad zdroji; samostatný klasický search formulář
 je v UI skrytý, API `/api/search` zůstává dostupné. Answer výsledek ukazuje tematické sekce a jejich
@@ -310,21 +318,25 @@ vypnutý a jeho selhání nezablokuje vyhledání zdrojů.
 
 Formulář „Otázka nad zdroji“ a požadavky na `/api/ask` bez parametru `answerProvider` používají při
 nastaveném `OPENAI_API_KEY` model `gpt-6.1-sol`. Bez klíče se použije lokální ThinkingCap, pokud je
-nakonfigurovaný. Formulář „Otázka nad zdroji“ umí pro každý dotaz přepnout mezi lokálním
-ThinkingCapem a modely OpenAI `gpt-5.6-luna`, `gpt-6.1-sol`, `gpt-6-sol` a `gpt-6-luna` přes Chat
-Completions API. Všechny volby OpenAI používají stávající `OPENAI_API_KEY`; bez něj jsou v nabídce
-nedostupné. `OPENAI_ANSWER_MODEL` zachovává přepsání modelu původní volby GPT-5.6 Luna; nové volby
-posílají své vlastní pevné API ID. Timeout, výstupní limit a reasoning sdílejí nastavení
-`OPENAI_ANSWER_TIMEOUT_MS`, `OPENAI_ANSWER_MAX_TOKENS` a `OPENAI_ANSWER_REASONING_EFFORT`. Výchozí
-effort je `low` a limit 4000 tokenů. OpenAI větev neposílá vLLM-specifické parametry a používá
-`max_completion_tokens`; finální odpověď prochází stejnou validací JSON a source IDs jako lokální
-model. GPT-6.1 Sol nepodporuje effort `none`, takže používá alespoň `low` i při sestavení finální
-JSON odpovědi. Ostatní nové modely `none` podporují. Názvy a parametry byly ověřeny v
-[OpenAI Docs pro GPT-6.1 Sol](https://developers.openai.com/api/docs/models/gpt-6.1-sol),
-[GPT-6 Sol](https://developers.openai.com/api/docs/models/gpt-6-sol) a
-[GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna). Při volbě kteréhokoli modelu
-OpenAI opouštějí dohledané přepisové úryvky lokální síť a jsou odeslány do OpenAI API, na což UI
-výslovně upozorňuje.
+nakonfigurovaný. Pro každý dotaz lze změnit model.
+[Katalog aplikace](../packages/search/answer-providers.ts) určuje volby ve webu i povolená ID v API.
+Z [nabídky OpenAI](https://developers.openai.com/api/docs/models) zahrnuje obecné textové modely řad
+GPT-6 a GPT-5.6 pro Chat Completions.
+
+| Řada  | Hodnoty `answerProvider`                                 |
+| ----- | -------------------------------------------------------- |
+| Astra | `gpt-6.3-astra`, `gpt-6.2-astra`, `gpt-6-astra`          |
+| Sol   | `gpt-6.2-sol`, `gpt-6.1-sol`, `gpt-6-sol`, `gpt-5.6-sol` |
+| Terra | `gpt-6.1-terra`, `gpt-5.6-terra`                         |
+| Luna  | `gpt-6-luna`, `gpt-5.6-luna`                             |
+
+Bez `OPENAI_API_KEY` jsou volby OpenAI nedostupné. `OPENAI_ANSWER_MODEL` dál přepisuje pouze model
+pro původní volbu GPT-5.6 Luna. Společná nastavení jsou `OPENAI_ANSWER_TIMEOUT_MS`,
+`OPENAI_ANSWER_MAX_TOKENS` (výchozí limit 4000) a `OPENAI_ANSWER_REASONING_EFFORT` (výchozí `low`).
+Všechny modely Astra, GPT-6.2 Sol a GPT-6.1 Sol používají alespoň `low` i při plánování, rozšíření
+dotazu a sestavení výsledného JSON. U ostatních modelů lze reasoning vypnout volbou `none`. Pro
+OpenAI aplikace používá `max_completion_tokens` a ověřuje JSON i odkazy na zdroje. Otázka a vybrané
+úryvky přepisu odcházejí do OpenAI API, na což formulář upozorňuje.
 
 U otázek na vývoj v čase aplikace rozšíří dotaz podle prvních úryvků a vybere až osm zdrojů s
 ohledem na datum a relevanci.

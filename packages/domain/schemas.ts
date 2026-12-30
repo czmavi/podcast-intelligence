@@ -210,14 +210,27 @@ export function validateProcessAudioResponse(
   return output;
 }
 
-export const searchSchema = z.object({
-  query: z.string().trim().min(1).max(500),
+export const searchScopeSchema = z.object({
   podcastId: uuidSchema,
   episodeId: uuidSchema.optional(),
+  episodeIds: z.array(uuidSchema.toLowerCase()).min(1).transform((ids) => [...new Set(ids)])
+    .optional(),
   personId: uuidSchema.optional(),
+}).refine((scope) => !scope.episodeId || !scope.episodeIds, {
+  message: "Zadejte pouze jeden z filtrů episodeId a episodeIds.",
+});
+
+export type SearchScope = z.infer<typeof searchScopeSchema>;
+
+export function selectedEpisodeIds(scope: SearchScope): string[] | undefined {
+  return scope.episodeId ? [scope.episodeId] : scope.episodeIds;
+}
+
+export const searchSchema = searchScopeSchema.and(z.object({
+  query: z.string().trim().min(1).max(500),
   dateFrom: z.string().date().optional(),
   dateTo: z.string().date().optional(),
   limit: z.number().int().min(1).max(50).default(20),
   mode: z.enum(["fulltext", "semantic", "hybrid"]).default("hybrid"),
   precision: z.enum(["strict", "balanced", "related"]).default("balanced"),
-});
+}));

@@ -94,13 +94,25 @@ Deno.test("ML validace v režimu překryvů zachová samostatný čas přehráv�
   assertEquals(output.utterances[0]?.playbackStart, 7);
 });
 
-Deno.test("vyhledávání vyžaduje podcast a přijímá volitelnou epizodu", () => {
+Deno.test("vyhledávání vyžaduje podcast a přijímá jednu nebo více epizod", () => {
   const podcastId = "200065d7-a95c-45f8-872c-bb16fd455c9f";
   const episodeId = "99c07a61-ccaf-4c86-9fcb-09c6407bf5a2";
   assertEquals(searchSchema.safeParse({ query: "test" }).success, false);
   const parsed = searchSchema.parse({ query: "test", podcastId, episodeId });
   assertEquals(parsed.podcastId, podcastId);
   assertEquals(parsed.episodeId, episodeId);
+  const input = { query: "test", podcastId };
+  assertEquals(searchSchema.parse(input).episodeIds, undefined);
+  const ids = [episodeId, crypto.randomUUID()];
+  assertEquals(
+    searchSchema.parse({ ...input, episodeIds: [...ids, episodeId.toUpperCase()] })
+      .episodeIds,
+    ids,
+  );
+  for (const episodeIds of [[], [episodeId, "chyba"], episodeId, null]) {
+    assertEquals(searchSchema.safeParse({ ...input, episodeIds }).success, false);
+  }
+  assertEquals(searchSchema.safeParse({ ...input, episodeId, episodeIds: ids }).success, false);
 });
 
 Deno.test("přiřazení hlasu rozlišuje existující a nové osoby", () => {

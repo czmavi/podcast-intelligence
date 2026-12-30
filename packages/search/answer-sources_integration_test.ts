@@ -123,6 +123,11 @@ Deno.test({
       assertEquals(new Set(refined.sources.map((s) => s.episodeId)).size, refined.sources.length);
       const late = await findAnswerSources(sql, window, plans);
       assertEquals(late.sources.map((s) => s.episodeTitle), ["Díl 11", "Díl 16"]);
+      const limited = await findAnswerSources(sql, {
+        ...input,
+        episodeIds: late.sources.map((s) => s.episodeId),
+      }, plans);
+      assertEquals(limited.sources, late.sources);
       assertEquals(
         (await findAnswerSources(sql, { ...window, episodeId: late.sources[0]!.episodeId }, plans))
           .sources.length,

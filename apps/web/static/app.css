@@ -1400,9 +1400,11 @@ td small {
   gap: .8rem;
 }
 
-.ask-filter-grid label,
+.ask-filter-grid > label,
+.episode-picker,
 .ask-question {
   display: grid;
+  min-width: 0;
   gap: .4rem;
   color: var(--slate-700);
   font-weight: 700;
@@ -1411,6 +1413,72 @@ td small {
 .ask-filter-grid select {
   width: 100%;
   min-width: 0;
+}
+
+#episode-toggle {
+  justify-content: space-between;
+  padding-inline: .85rem;
+  font-size: .9rem;
+  font-weight: 400;
+}
+
+#episode-toggle::after {
+  content: "⌄";
+}
+
+#episode-toggle[aria-expanded="true"]::after {
+  transform: rotate(180deg);
+}
+
+#episode-toggle:disabled {
+  background: var(--slate-100);
+  color: var(--slate-500);
+}
+
+#episode-panel {
+  padding: .8rem;
+  border: 1px solid var(--blue-100);
+  border-radius: .8rem;
+  background: white;
+}
+
+.episode-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+  margin-bottom: .6rem;
+  font-size: .88rem;
+}
+
+.episode-tools button {
+  padding-inline: .8rem;
+}
+
+.episode-options {
+  max-height: min(40vh, 20rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.episode-options label {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: .65rem;
+  padding: .55rem;
+  border-radius: .45rem;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.episode-options label:hover,
+.episode-options label:focus-within {
+  background: var(--blue-50);
+}
+
+.episode-options small {
+  color: var(--blue-700);
+  font-weight: 650;
 }
 
 .ask-question textarea {

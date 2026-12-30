@@ -2,10 +2,17 @@ import { answerGenerationApiKey, type Config } from "../shared/config.ts";
 import { type AnswerGenerationProvider, OpenAiCompatibleAnswerProvider } from "./answer.ts";
 
 export const openAiAnswerModels = [
-  { id: "gpt-5.6-luna", label: "GPT-5.6 Luna" },
-  { id: "gpt-6.1-sol", label: "GPT-6.1 Sol" },
-  { id: "gpt-6-sol", label: "GPT-6 Sol" },
-  { id: "gpt-6-luna", label: "GPT-6 Luna" },
+  { id: "gpt-6.3-astra", label: "GPT-6.3 Astra", minimumReasoningEffort: "low" },
+  { id: "gpt-6.2-sol", label: "GPT-6.2 Sol", minimumReasoningEffort: "low" },
+  { id: "gpt-6.1-terra", label: "GPT-6.1 Terra", minimumReasoningEffort: "none" },
+  { id: "gpt-6-luna", label: "GPT-6 Luna", minimumReasoningEffort: "none" },
+  { id: "gpt-6.2-astra", label: "GPT-6.2 Astra", minimumReasoningEffort: "low" },
+  { id: "gpt-6.1-sol", label: "GPT-6.1 Sol", minimumReasoningEffort: "low" },
+  { id: "gpt-6-astra", label: "GPT-6 Astra", minimumReasoningEffort: "low" },
+  { id: "gpt-6-sol", label: "GPT-6 Sol", minimumReasoningEffort: "none" },
+  { id: "gpt-5.6-sol", label: "GPT-5.6 Sol", minimumReasoningEffort: "none" },
+  { id: "gpt-5.6-terra", label: "GPT-5.6 Terra", minimumReasoningEffort: "none" },
+  { id: "gpt-5.6-luna", label: "GPT-5.6 Luna", minimumReasoningEffort: "none" },
 ] as const;
 
 export const answerProviderIds = [
@@ -37,7 +44,8 @@ export function createAnswerProviders(config: Config, fetcher: typeof fetch = fe
   for (const entry of openAiAnswerModels) {
     // Zachování původní konfigurace starší volby; nové volby mají vlastní pevné API ID.
     const model = entry.id === "gpt-5.6-luna" ? config.OPENAI_ANSWER_MODEL : entry.id;
-    const minimumReasoningEffort = model === "gpt-6.1-sol" ? "low" : "none";
+    const minimumReasoningEffort = openAiAnswerModels.find((item) => item.id === model)
+      ?.minimumReasoningEffort ?? "none";
     providers.set(
       entry.id,
       config.OPENAI_API_KEY

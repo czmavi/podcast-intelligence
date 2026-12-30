@@ -1,6 +1,7 @@
 import type { Sql } from "../database/client.ts";
+import { episodeFilter } from "../database/search-filters.ts";
 import type { z } from "zod";
-import type { searchSchema } from "../domain/schemas.ts";
+import { type searchSchema, selectedEpisodeIds } from "../domain/schemas.ts";
 import type { TextEmbeddingProvider } from "./providers.ts";
 import { comparisonSearchQueries, normalizedTsQuery } from "./query.ts";
 import { selectDiverseExcerpts } from "./excerpts.ts";
@@ -9,6 +10,10 @@ import { type NameQuery, nameQuery } from "./names.ts";
 import type { SearchPlan } from "./plan.ts";
 
 type SearchInput = z.infer<typeof searchSchema>;
+
+function excerptsPerEpisode(input: SearchInput): number {
+  return selectedEpisodeIds(input)?.length === 1 ? input.limit : 2;
+}
 
 const czechDiacritics = "áčďéěíňóřšťúůýž";
 const asciiEquivalents = "acdeeinorstuuyz";
@@ -96,7 +101,7 @@ export async function search(
       { length: input.limit },
       (_, index) => groups.flatMap((group) => group[index] ? [group[index]!] : []),
     ).flat();
-    return selectDiverseExcerpts(interleaved, input.limit, input.episodeId ? input.limit : 2);
+    return selectDiverseExcerpts(interleaved, input.limit, excerptsPerEpisode(input));
   }
   return searchSingle(sql, input, provider, options, knownPeople);
 }
@@ -131,9 +136,7 @@ async function resolveName(
       AND (${input.podcastId ?? null}::uuid IS NULL OR episode.podcast_id = ${
     input.podcastId ?? null
   }::uuid)
-      AND (${input.episodeId ?? null}::uuid IS NULL OR episode.id = ${
-    input.episodeId ?? null
-  }::uuid)
+      AND ${episodeFilter(sql, selectedEpisodeIds(input))}
       AND (${input.dateFrom ?? null}::date IS NULL OR episode.published_at >= ${
     input.dateFrom ?? null
   }::date)
@@ -227,7 +230,7 @@ export async function searchWithPlan(
     (_, i) => groups.flatMap((g) => g.slice(i, i + 1)),
   ).flat();
   if (plan.coverage === "ranked") merged.sort((a, b) => b.scores.combined - a.scores.combined);
-  return selectDiverseExcerpts(merged, input.limit, input.episodeId ? input.limit : 2);
+  return selectDiverseExcerpts(merged, input.limit, excerptsPerEpisode(input));
 }
 
 async function searchSingle(
@@ -351,8 +354,7 @@ async function searchSingle(
         AND (${input.personId ?? null}::uuid IS NULL OR speaker_excerpt.text IS NOT NULL)
         AND (${input.podcastId ?? null}::uuid IS NULL
           OR episode.podcast_id = ${input.podcastId ?? null}::uuid)
-        AND (${input.episodeId ?? null}::uuid IS NULL
-          OR episode.id = ${input.episodeId ?? null}::uuid)
+        AND ${episodeFilter(sql, selectedEpisodeIds(input))}
         AND (${input.dateFrom ?? null}::date IS NULL
           OR episode.published_at >= ${input.dateFrom ?? null}::date)
         AND (${input.dateTo ?? null}::date IS NULL
@@ -436,7 +438,7 @@ async function searchSingle(
     )
   );
   if (diversify) {
-    return selectDiverseExcerpts(results, input.limit, input.episodeId ? input.limit : 2);
+    return selectDiverseExcerpts(results, input.limit, excerptsPerEpisode(input));
   }
   return results.sort((left, right) => right.scores.combined - left.scores.combined)
     .slice(0, input.limit);

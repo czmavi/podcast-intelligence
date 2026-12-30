@@ -37,6 +37,8 @@ import {
   createTranscriptSchema,
   processEpisodeSchema,
   searchSchema,
+  searchScopeSchema,
+  selectedEpisodeIds,
   selectTranscriptSchema,
   updateEpisodeRagExclusionSchema,
   updateEpisodeSpeakerReviewSchema,
@@ -113,15 +115,12 @@ const thinkingCapProvider = answerProviders.get("thinking-cap");
 const defaultAnswerProviderId = answerProviders.get("gpt-6.1-sol") ? "gpt-6.1-sol" : "thinking-cap";
 const staticRoot = join(dirname(fromFileUrl(import.meta.url)), "static");
 
-const askInputSchema = z.object({
+const askInputSchema = searchScopeSchema.and(z.object({
   question: z.string().trim().min(1).max(1000),
-  podcastId: uuidSchema,
-  episodeId: uuidSchema.optional(),
-  personId: uuidSchema.optional(),
   dateFrom: z.string().date().nullable().optional(),
   dateTo: z.string().date().nullable().optional(),
   answerProvider: z.enum(answerProviderIds).optional(),
-});
+}));
 
 type AskInput = z.infer<typeof askInputSchema>;
 
@@ -211,7 +210,7 @@ async function findAnswerSources(
   const query = {
     query: answerSearchQuery(input.question, selectedSpeakerName),
     podcastId: input.podcastId,
-    ...(input.episodeId ? { episodeId: input.episodeId } : {}),
+    episodeIds: selectedEpisodeIds(input),
     ...(input.personId ? { personId: input.personId } : {}),
     ...(input.dateFrom ? { dateFrom: input.dateFrom } : {}),
     ...(input.dateTo ? { dateTo: input.dateTo } : {}),
@@ -888,9 +887,9 @@ async function api(request: Request, url: URL): Promise<Response | null> {
   }
   if (pathname === "/api/search/filters" && request.method === "GET") {
     const podcastId = uuidSchema.parse(url.searchParams.get("podcastId"));
-    const episodeIdValue = url.searchParams.get("episodeId");
-    const episodeId = episodeIdValue ? uuidSchema.parse(episodeIdValue) : undefined;
-    return json(await searchFilterOptions(sql, podcastId, episodeId));
+    const ids = url.searchParams.getAll("episodeId").filter(Boolean);
+    const episodeIds = ids.length ? z.array(uuidSchema.toLowerCase()).parse(ids) : undefined;
+    return json(await searchFilterOptions(sql, podcastId, episodeIds));
   }
   if (pathname === "/api/ask" && request.method === "POST") {
     const input = askInputSchema.parse(await readJson(request));
@@ -1656,8 +1655,11 @@ async function pages(url: URL): Promise<Response> {
         <div class="ask-filter-grid">
         <label>Podcast <select name="podcastId" data-search-podcast required>
           <option value="">vyberte podcast…</option>${podcastOptions}</select></label>
-        <label>Epizoda <select name="episodeId" data-search-episode disabled>
-          <option value="">všechny epizody</option></select></label>
+        <div class="episode-picker">
+          <label for="episode-toggle">Epizody</label>
+          <button type="button" class="secondary" id="episode-toggle" aria-expanded="false"
+            aria-controls="episode-panel" disabled>Všechny epizody</button>
+        </div>
         <label>Mluvčí <select name="personId" data-search-person data-filter-dropdown
           data-filter-label="Mluvčí" data-filter-placeholder="Hledat hosta nebo moderátora…"
           disabled>
@@ -1676,6 +1678,17 @@ async function pages(url: URL): Promise<Response> {
         ).join("")
       }
         </select></label></div>
+        <section id="episode-panel" aria-label="Výběr epizod" hidden>
+          <div class="episode-tools">
+            <input type="search" placeholder="Hledat v názvech epizod…" aria-label="Hledat epizodu">
+            <button type="button" class="secondary" data-episodes-all>Vybrat všechny</button>
+            <button type="button" class="secondary" data-episodes-none>Zrušit výběr</button>
+            <button type="button" class="secondary" data-episodes-sources hidden></button>
+          </div>
+          <div class="episode-options"></div>
+          <p class="meta" data-episodes-empty hidden>Tomuto názvu neodpovídá žádná epizoda.</p>
+        </section>
+        <div class="meta" role="status" data-episodes-status hidden></div>
         <label class="ask-question">Otázka
           <textarea name="question" maxlength="1000"
             placeholder="Například: Jak Michal Půr hodnotí Deník N a jak se jeho názor v čase měnil?"

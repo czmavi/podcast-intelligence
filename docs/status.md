@@ -1,5 +1,49 @@
 # Stav implementace
 
+## Modely OpenAI a licence 30. 12. 2026
+
+Formulář i `/api/ask` nabízejí jedenáct obecných textových modelů OpenAI. Přibyly GPT-6.3 Astra,
+GPT-6.2 Astra, GPT-6 Astra, GPT-6.2 Sol, GPT-6.1 Terra, GPT-5.6 Sol a GPT-5.6 Terra. Výchozí GPT-6.1
+Sol a lokální ThinkingCap zůstávají beze změny. Všech jedenáct ID bylo dostupných přes
+`GET /v1/models` s projektovým klíčem. Popis konfigurace je v
+[provozní dokumentaci](operations.md#modely-a-reindexace).
+
+Zdrojový kód projektu má [licenci BSD 2-Clause](../LICENSE).
+
+V čisté kopii změn prošly formát, lint, typová kontrola, 128 jednotkových testů, všech 25
+integračních testů na dočasném PostgreSQL s pgvector a validace Compose. Testovací web s klíčem
+nabídl všech jedenáct modelů, bez klíče byly volby vypnuté. Kontroly plánování, rozšíření dotazu,
+JSON odpovědí a streamu použily testovací odpovědi. Živý dotaz na OpenAI ověřil seznam modelů bez
+odeslání přepisů.
+
+## Výběr epizod pro vyhledávání a RAG 24. 12. 2026
+
+Na Synology běží od 12:59 SEČ web `podcast-web:episode-filter-20261224` (`86972395d6fb`). Výchozí
+jsou všechny prohledatelné díly podcastu. Volba „Jen z poslední analýzy“ zúží výběr na díly, ze
+kterých model dostal úryvky. Odškrtnutí dílu a nová analýza omezí podklady i možné citace. Výběr je
+dočasný a nemění přepisy ani trvalé vyloučení z RAG.
+
+V produkčním webu na Insideru s lokálním ThinkingCapem otázka „Co se říká o IKEA?“ při výběru všech
+562 epizod vrátila čtyři úryvky ze tří dílů a citace ze všech tří. Po odškrtnutí jediného dílu #298
+s Norou Fridrichovou zůstalo vybráno 561 dílů. Stejná otázka vrátila tři úryvky a citace ze dvou
+epizod (Briefing #79 a Insider #111). Obě odpovědi byly bez varování. Otázka na Wimbledon ověřila
+také zúžení na zdroje poslední analýzy a následný výběr dvou ze tří dílů. Model může citovat jen
+část nalezených epizod. Načtení nabídky Insideru s 223 mluvčími při prvních kontrolách přesáhlo 25
+s, při dalších třech měřeních zabralo přibližně 1,4–1,5 s.
+
+Před přepnutím webu dvě kontroly potvrdily prázdnou frontu, nulovou aktivitu audio pipeline a modelu
+odpovědí i nulový počet spojení s webem. ID a časy startu workeru a PostgreSQL zůstaly shodné. Z
+produkční verze se změnilo pouze sedm souborů webu a sdílených modulů, bez migrace či reindexace.
+Verze se shoduje s kontrolními součty nasazených souborů, web je zdravý. Záloha zdrojů a kontrolní
+součty jsou v `/volume1/docker/podcast-tool/episode-filter-20261224`, původní image je
+`podcast-web:before-episode-filter-20261224`.
+
+Lokálně prošel `deno task check` (131 jednotkových testů), všech 25 integračních testů na odděleném
+PostgreSQL 17 s pgvector a `docker compose config --quiet`. Kontrola v Chromiu na kopii nasazeného
+webu pokryla výběr 3, 2 a 1 epizody, prázdný výběr, filtr mluvčích, hledání v názvech i mobilní
+rozložení. Pracovní kopie navíc respektuje výběr dílů při rozšiřování otázek na vývoj v čase. Toto
+rozšíření hledání v produkční verzi není.
+
 ## Audit závislostí 13. 11. 2026
 
 V pracovní kopii byl RSS parser `fast-xml-parser` aktualizován z 5.2.5 na 5.12.0 a `zod` z 3.25.76
@@ -370,8 +414,8 @@ Tuto první verzi v 22:24 CET nahradilo obecné řešení popsané výše.
 - kratší chunking, BGE-M3 hybrid retrieval, multilingual reranking, volitelný práh relevance a
   tematický retrieval otázek oddělující hledaný pojem od filtru mluvčího, bezpečný `/api/ask`
   fallback,
-- povinný podcastový kontext vyhledávání a volitelný filtr epizody; závislý filtrovací dropdown
-  mluvčích ukazuje jen identifikované osoby, které mají promluvu ve vybraném podcastu nebo dílu,
+- povinný výběr podcastu a volitelný výběr jedné či více epizod, výchozí jsou všechny prohledatelné
+  díly. Nabídka mluvčích ukazuje osoby s identifikovanou promluvou ve vybraných dílech,
 - streamované Answer API a UI: živě ukazuje hledání zdrojů, volitelný reasoning, psaní odpovědi a
   dokončení citací; text přibývá po tokenech, finální JSON i source IDs se stále validují a odpověď
   seskupuje různé významové okruhy do sekcí s klikacím datem epizody a časem výroku; samostatné
@@ -389,9 +433,8 @@ Tuto první verzi v 22:24 CET nahradilo obecné řešení popsané výše.
   ověření moderátora,
 - izolovaný ThinkingCap NVFP4 Answer server ve vLLM na DGX Spark a vypnutelný OpenAI-kompatibilní
   provider s validací citovaných zdrojů; nasazení nerestartuje `audio-ml`,
-- per-dotazová volba mezi lokálním ThinkingCapem a `gpt-5.6-luna` přes OpenAI Chat Completions; Luna
-  používá vlastní standardní parametry, streamování a stejnou validaci zdrojů a v UI je označeno, že
-  vybrané přepisové úryvky odcházejí do OpenAI API,
+- volba mezi lokálním ThinkingCapem a modely OpenAI přes Chat Completions pro každý dotaz. Formulář
+  upozorňuje na přenos vybraných úryvků do OpenAI API,
 - český idle eval ThinkingCap: krátký uzemněný JSON za 18,3 s a skutečný osmizdrojový portálový
   dotaz za 49,8 s při přibližně 8 tokenech/s; odpověď byla věrná citovanému úryvku,
 - srovnávací DGX Spark benchmark llama.cpp a vLLM: při dvou současných dlouhých dotazech vLLM NVFP4
